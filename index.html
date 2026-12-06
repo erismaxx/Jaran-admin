@@ -1,0 +1,735 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow" />
+<title>Jaran-Go Admin</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Ctext y='.9em' font-size='90'%3E%F0%9F%90%8E%3C/text%3E%3C/svg%3E" />
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.49.1"></script>
+<style>
+  :root {
+    --blue: #0a82dd; --blue-dark: #0a2a5e; --blue-soft: #e8f3fe;
+    --bg: #f1f5fb; --card: #ffffff; --text: #0f172a; --muted: #64748b; --line: #e2e8f0;
+    --green: #16a34a; --green-soft: #dcfce7; --red: #dc2626; --red-soft: #fee2e2;
+    --amber: #b45309; --amber-soft: #fef3c7; --gray-soft: #eef2f7;
+    --radius: 16px;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; font-size: 15px; }
+  button, input, select, textarea { font: inherit; color: inherit; }
+  a { color: var(--blue); }
+  .hidden { display: none !important; }
+
+  /* login */
+  .login-wrap { min-height: 100vh; display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--blue); }
+  .login-card { background: #fff; width: 100%; max-width: 380px; border-radius: 24px; padding: 28px 24px; box-shadow: 0 20px 50px rgba(0,0,0,.2); }
+  .login-card h1 { margin: 8px 0 4px; font-size: 24px; }
+  .login-card p { margin: 0 0 18px; color: var(--muted); font-size: 14px; }
+  .logo-emoji { font-size: 44px; }
+
+  /* shell */
+  .shell { display: flex; min-height: 100vh; }
+  .sidebar { width: 240px; background: var(--blue-dark); color: #fff; padding: 18px 12px; position: fixed; top: 0; bottom: 0; left: 0; z-index: 40; display: flex; flex-direction: column; transition: transform .2s; }
+  .brand { font-weight: 800; font-size: 18px; padding: 6px 10px 16px; }
+  .brand small { font-weight: 600; opacity: .7; display: block; font-size: 12px; margin-top: 2px; }
+  .nav a { display: flex; align-items: center; gap: 10px; padding: 11px 12px; border-radius: 12px; color: #cfe3ff; text-decoration: none; margin-bottom: 4px; font-weight: 600; }
+  .nav a.active { background: rgba(255,255,255,.14); color: #fff; }
+  .nav a:hover { background: rgba(255,255,255,.08); }
+  .badge-n { margin-left: auto; background: #ef4444; color: #fff; border-radius: 99px; font-size: 11px; font-weight: 800; padding: 2px 8px; }
+  .side-foot { margin-top: auto; font-size: 12px; opacity: .85; padding: 10px; }
+  .main { margin-left: 240px; flex: 1; min-width: 0; }
+  .topbar { position: sticky; top: 0; z-index: 30; background: var(--card); border-bottom: 1px solid var(--line); padding: 12px 18px; display: flex; align-items: center; gap: 12px; }
+  .topbar h2 { margin: 0; font-size: 18px; flex: 1; }
+  .burger { display: none; background: var(--blue-soft); border: 0; border-radius: 10px; width: 40px; height: 40px; font-size: 20px; cursor: pointer; }
+  .content { padding: 18px; max-width: 1200px; }
+  .scrim { display: none; }
+  @media (max-width: 900px) {
+    .sidebar { transform: translateX(-100%); }
+    .sidebar.open { transform: none; }
+    .main { margin-left: 0; }
+    .burger { display: block; }
+    .scrim.show { display: block; position: fixed; inset: 0; background: rgba(2,6,23,.5); z-index: 35; }
+  }
+
+  /* komponen */
+  .grid { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); margin-bottom: 16px; }
+  .stat { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; }
+  .stat .k { color: var(--muted); font-size: 12.5px; font-weight: 700; }
+  .stat .v { font-size: 24px; font-weight: 800; margin-top: 6px; }
+  .stat.warn .v { color: var(--amber); } .stat.bad .v { color: var(--red); } .stat.ok .v { color: var(--green); }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 16px; margin-bottom: 16px; }
+  .card h3 { margin: 0 0 10px; font-size: 16px; }
+  .row { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .grow { flex: 1; }
+  .muted { color: var(--muted); } .small { font-size: 12.5px; }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; margin-bottom: 12px; align-items: center; }
+  input, select, textarea { background: #fff; border: 1.5px solid #cfe0f2; border-radius: 12px; padding: 10px 12px; width: 100%; }
+  .toolbar input, .toolbar select { width: auto; min-width: 130px; }
+  label.f { display: block; font-weight: 700; font-size: 13px; margin: 12px 0 6px; }
+  .btn { background: var(--blue); color: #fff; border: 0; border-radius: 12px; padding: 10px 16px; font-weight: 700; cursor: pointer; }
+  .btn.sec { background: var(--blue-soft); color: var(--blue); }
+  .btn.red { background: var(--red-soft); color: var(--red); }
+  .btn.green { background: var(--green); }
+  .btn.sm { padding: 7px 12px; font-size: 13px; border-radius: 10px; }
+  .btn:disabled { opacity: .5; cursor: default; }
+  .pill { display: inline-block; padding: 3px 10px; border-radius: 99px; font-size: 12px; font-weight: 800; white-space: nowrap; }
+  .pill.green { background: var(--green-soft); color: var(--green); } .pill.red { background: var(--red-soft); color: var(--red); }
+  .pill.amber { background: var(--amber-soft); color: var(--amber); } .pill.blue { background: var(--blue-soft); color: var(--blue); }
+  .pill.gray { background: var(--gray-soft); color: var(--muted); }
+  .tablewrap { overflow-x: auto; }
+  table { width: 100%; border-collapse: collapse; }
+  th { text-align: left; color: var(--muted); font-size: 12px; font-weight: 800; padding: 8px 10px; border-bottom: 1px solid var(--line); white-space: nowrap; }
+  td { padding: 10px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  tr.click { cursor: pointer; } tr.click:hover td { background: #f8fbff; }
+  .tabs { display: inline-flex; background: #e2e8f0; border-radius: 14px; padding: 4px; margin-bottom: 12px; }
+  .tabs button { border: 0; background: transparent; padding: 8px 18px; border-radius: 10px; font-weight: 800; color: #475569; cursor: pointer; }
+  .tabs button.on { background: #fff; color: var(--blue); }
+  .item { border: 1px solid var(--line); border-radius: 14px; padding: 12px; margin-bottom: 10px; background: #fff; }
+  .kv { display: grid; grid-template-columns: 140px 1fr; gap: 6px 12px; font-size: 14px; }
+  .kv div:nth-child(odd) { color: var(--muted); font-weight: 700; }
+  .empty { text-align: center; color: var(--muted); padding: 30px 10px; }
+  .err { color: var(--red); font-size: 13.5px; margin-top: 10px; }
+
+  /* modal & toast */
+  .overlay { position: fixed; inset: 0; background: rgba(2,6,23,.55); z-index: 60; display: flex; align-items: center; justify-content: center; padding: 16px; }
+  .modal { background: #fff; border-radius: 20px; width: 100%; max-width: 560px; max-height: 90vh; overflow: auto; padding: 20px; }
+  .modal h3 { margin: 0 0 12px; font-size: 18px; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 90; background: var(--blue-dark); color: #fff; padding: 12px 18px; border-radius: 14px; font-weight: 700; box-shadow: 0 10px 30px rgba(0,0,0,.25); max-width: 92vw; }
+  #toast.bad { background: var(--red); }
+  </style>
+</head>
+<body>
+<div id="app"></div>
+<div id="toast" class="hidden"></div>
+<script>
+const SUPABASE_URL = 'https://neebwsoobrfkjvhtjbjj.supabase.co';
+const SUPABASE_KEY = 'sb_publishable_Zia7H4aIook00CASE-UPpA__ZcSHVIC';
+const sb = supabase.createClient(SUPABASE_URL, SUPABASE_KEY);
+
+/* ---------- utilitas ---------- */
+const $ = (s, r = document) => r.querySelector(s);
+const esc = (v) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const rp = (n) => 'Rp ' + Math.round(Number(n) || 0).toString().replace(/\B(?=(\d{3})+(?!\d))/g, '.');
+const p2 = (n) => String(n).padStart(2, '0');
+const MON = ['Jan', 'Feb', 'Mar', 'Apr', 'Mei', 'Jun', 'Jul', 'Agu', 'Sep', 'Okt', 'Nov', 'Des'];
+const dt = (iso) => {
+  if (!iso) return '–';
+  const d = new Date(iso);
+  return `${p2(d.getDate())} ${MON[d.getMonth()]} ${d.getFullYear()}, ${p2(d.getHours())}:${p2(d.getMinutes())}`;
+};
+const ago = (iso) => {
+  if (!iso) return '–';
+  const s = Math.max(0, Math.round((Date.now() - new Date(iso).getTime()) / 1000));
+  if (s < 60) return s + ' dtk lalu';
+  if (s < 3600) return Math.round(s / 60) + ' mnt lalu';
+  if (s < 86400) return Math.round(s / 3600) + ' jam lalu';
+  return Math.round(s / 86400) + ' hari lalu';
+};
+const ACTIVE = ['menunggu_merchant', 'mencari_driver', 'menuju_penjemputan', 'dalam_perjalanan'];
+const ST = {
+  menunggu_merchant: ['Menunggu warung', 'amber'],
+  mencari_driver: ['Mencari driver', 'amber'],
+  menuju_penjemputan: ['Menuju jemput', 'blue'],
+  dalam_perjalanan: ['Mengantar', 'blue'],
+  selesai: ['Selesai', 'green'],
+  dibatalkan: ['Dibatalkan', 'red'],
+  tidak_ditemukan: ['Driver tidak ada', 'red'],
+  menunggu: ['Menunggu', 'amber'],
+  berhasil: ['Berhasil', 'green'],
+  ditolak: ['Ditolak', 'red'],
+};
+const stPill = (st) => {
+  const x = ST[st] || [st || '–', 'gray'];
+  return `<span class="pill ${x[1]}">${esc(x[0])}</span>`;
+};
+const svcName = (o) => {
+  const t = String(o.service_type || '').toLowerCase();
+  return t === 'food' || t === 'kuliner' ? 'Food' : t === 'kurir' || t === 'paket' ? 'Paket' : 'Ojek';
+};
+const orderCode = (o) => {
+  const d = new Date(o.created_at);
+  return 'JG' + String(d.getFullYear()).slice(2) + p2(d.getMonth() + 1) + p2(d.getDate()) +
+    String(o.id).replace(/-/g, '').slice(0, 5).toUpperCase();
+};
+const must = (r) => {
+  if (r.error) throw r.error;
+  return r.data;
+};
+const errMsg = (e) => {
+  const m = (e && e.message) || String(e);
+  if (m.includes('Hanya admin')) return 'Akun ini belum dikenali sebagai admin. Keluar lalu masuk lagi.';
+  if (/does not exist|schema cache|Could not find/i.test(m)) return m + ' — jalankan supabase-admin.sql lebih dulu.';
+  return m;
+};
+let toastTimer = null;
+const toast = (msg, bad) => {
+  const t = $('#toast');
+  t.textContent = msg;
+  t.className = bad ? 'bad' : '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.add('hidden'), 3800);
+};
+function openModal(html) {
+  closeModal();
+  const d = document.createElement('div');
+  d.className = 'overlay';
+  d.id = 'ov';
+  d.innerHTML = `<div class="modal">${html}</div>`;
+  d.addEventListener('click', (e) => { if (e.target === d) closeModal(); });
+  document.body.appendChild(d);
+}
+function closeModal() {
+  const o = $('#ov');
+  if (o) o.remove();
+}
+async function profilesMap(ids) {
+  const list = [...new Set(ids.filter(Boolean))];
+  if (!list.length) return {};
+  const data = must(await sb.from('profiles').select('id,full_name,phone,role').in('id', list));
+  return Object.fromEntries((data || []).map((p) => [p.id, p]));
+}
+
+/* ---------- status aplikasi ---------- */
+const state = {
+  user: null,
+  page: 'dashboard',
+  ordersFilter: { status: 'semua', service: 'semua', range: '7', q: '' },
+  financeTab: 'topup',
+  financeStatus: 'menunggu',
+  driverQ: '',
+  drivers: [],
+  channel: null,
+  rt: '',
+  badge: { fin: 0 },
+};
+const PAGES = {
+  dashboard: ['📊', 'Dashboard'],
+  orders: ['📦', 'Order'],
+  finance: ['💰', 'Keuangan'],
+  drivers: ['🛵', 'Driver'],
+  settings: ['⚙️', 'Pengaturan'],
+};
+
+/* ---------- login & kerangka ---------- */
+function renderLogin(msg) {
+  $('#app').innerHTML = `
+    <div class="login-wrap"><form class="login-card" id="loginForm" autocomplete="on">
+      <div class="logo-emoji">🐎</div>
+      <h1>Jaran-Go Admin</h1>
+      <p>Masuk dengan akun admin.</p>
+      <label class="f">Email</label>
+      <input id="lEmail" type="email" autocomplete="username" required />
+      <label class="f">Kata sandi</label>
+      <input id="lPass" type="password" autocomplete="current-password" required />
+      <button class="btn" style="width:100%;margin-top:18px" id="lBtn" type="submit">Masuk</button>
+      <div class="err" id="lErr">${esc(msg || '')}</div>
+    </form></div>`;
+}
+document.addEventListener('submit', async (e) => {
+  if (e.target.id !== 'loginForm') return;
+  e.preventDefault();
+  const btn = $('#lBtn');
+  btn.disabled = true;
+  btn.textContent = 'Memeriksa…';
+  const { data, error } = await sb.auth.signInWithPassword({
+    email: $('#lEmail').value.trim(),
+    password: $('#lPass').value,
+  });
+  if (error) {
+    $('#lErr').textContent = 'Gagal masuk: ' + error.message;
+    btn.disabled = false;
+    btn.textContent = 'Masuk';
+    return;
+  }
+  await enter(data.user);
+});
+
+async function enter(sessionUser) {
+  const { data } = await sb.auth.getUser();
+  const user = (data && data.user) || sessionUser;
+  const role = user && user.app_metadata && user.app_metadata.role;
+  if (role !== 'admin') {
+    await sb.auth.signOut();
+    renderLogin('Akun ini bukan admin. Beri peran admin lewat SQL (lihat LANGKAH.md), lalu masuk lagi.');
+    return;
+  }
+  state.user = user;
+  renderShell();
+  subscribe();
+  refreshBadges();
+  route();
+}
+
+function renderShell() {
+  $('#app').innerHTML = `
+    <div class="shell">
+      <aside class="sidebar" id="sidebar">
+        <div class="brand">🐎 Jaran-Go<small>Panel Admin</small></div>
+        <nav class="nav" id="nav"></nav>
+        <div class="side-foot">${esc(state.user.email)}<br><a href="#" data-act="logout" style="color:#9fc7ff">Keluar</a></div>
+      </aside>
+      <div class="scrim" id="scrim" data-act="toggleSidebar"></div>
+      <div class="main">
+        <div class="topbar">
+          <button class="burger" data-act="toggleSidebar">☰</button>
+          <h2 id="pageTitle"></h2>
+          <button class="btn sec sm" data-act="refresh">↻ Segarkan</button>
+        </div>
+        <div class="content" id="content"></div>
+      </div>
+    </div>`;
+  renderNav();
+}
+function renderNav() {
+  const nav = $('#nav');
+  if (!nav) return;
+  nav.innerHTML = Object.entries(PAGES).map(([k, v]) => {
+    const n = k === 'finance' ? state.badge.fin : 0;
+    return `<a href="#/${k}" class="${state.page === k ? 'active' : ''}">${v[0]} ${v[1]}${n ? `<span class="badge-n">${n}</span>` : ''}</a>`;
+  }).join('');
+}
+
+/* ---------- routing ---------- */
+async function route() {
+  if (!state.user) return;
+  let page = location.hash.replace('#/', '') || 'dashboard';
+  if (!PAGES[page]) page = 'dashboard';
+  state.page = page;
+  const sb_ = $('#sidebar');
+  if (sb_) sb_.classList.remove('open');
+  const sc = $('#scrim');
+  if (sc) sc.classList.remove('show');
+  renderNav();
+  $('#pageTitle').textContent = PAGES[page][1];
+  const c = $('#content');
+  try {
+    await pages[page]();
+  } catch (e) {
+    c.innerHTML = `<div class="card"><h3>Terjadi kesalahan</h3><div class="err">${esc(errMsg(e))}</div></div>`;
+  }
+}
+window.addEventListener('hashchange', route);
+
+/* ---------- realtime & lencana ---------- */
+let liveTimer = null;
+function subscribe() {
+  if (state.channel) sb.removeChannel(state.channel);
+  const onChange = () => {
+    clearTimeout(liveTimer);
+    liveTimer = setTimeout(() => {
+      refreshBadges();
+      const ae = document.activeElement;
+      const typing = ae && /INPUT|SELECT|TEXTAREA/.test(ae.tagName) && ae.closest('#content');
+      if (['dashboard', 'orders', 'finance'].includes(state.page) && !$('#ov') && !typing) route();
+    }, 1200);
+  };
+  state.channel = sb.channel('admin-live')
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_topups' }, onChange)
+    .on('postgres_changes', { event: '*', schema: 'public', table: 'driver_withdrawals' }, onChange)
+    .subscribe((s) => { state.rt = s; });
+}
+async function refreshBadges() {
+  try {
+    const [a, b] = await Promise.all([
+      sb.from('driver_topups').select('id', { count: 'exact', head: true }).eq('status', 'menunggu'),
+      sb.from('driver_withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'menunggu'),
+    ]);
+    state.badge.fin = (a.count || 0) + (b.count || 0);
+    renderNav();
+  } catch (e) {}
+}
+
+/* ---------- aksi (delegasi klik) ---------- */
+const act = {};
+document.addEventListener('click', async (e) => {
+  const el = e.target.closest('[data-act]');
+  if (!el) return;
+  const fn = act[el.dataset.act];
+  if (!fn) return;
+  e.preventDefault();
+  try {
+    await fn(el.dataset, el);
+  } catch (err) {
+    toast(errMsg(err), true);
+  }
+});
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Enter' && e.target.id === 'fQ') act.ordersApply();
+  if (e.key === 'Enter' && e.target.id === 'dQ') act.driversApply();
+});
+act.toggleSidebar = () => {
+  $('#sidebar').classList.toggle('open');
+  $('#scrim').classList.toggle('show');
+};
+act.logout = async () => {
+  if (state.channel) sb.removeChannel(state.channel);
+  await sb.auth.signOut();
+  state.user = null;
+  renderLogin();
+};
+act.refresh = () => route();
+act.closeModal = closeModal;
+
+/* =====================================================================
+   HALAMAN
+   ===================================================================== */
+const pages = {};
+
+/* ---------- Dashboard ---------- */
+pages.dashboard = async () => {
+  const start = new Date();
+  start.setHours(0, 0, 0, 0);
+  const [today, online, tp, wd, active] = await Promise.all([
+    sb.from('orders').select('id,status,total_price,service_type').gte('created_at', start.toISOString()).limit(3000),
+    sb.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'driver').eq('is_online', true),
+    sb.from('driver_topups').select('id', { count: 'exact', head: true }).eq('status', 'menunggu'),
+    sb.from('driver_withdrawals').select('id', { count: 'exact', head: true }).eq('status', 'menunggu'),
+    sb.from('orders').select('*').in('status', ACTIVE).order('created_at', { ascending: false }).limit(30),
+  ]);
+  const rows = must(today) || [];
+  const done = rows.filter((o) => o.status === 'selesai');
+  const cancelled = rows.filter((o) => o.status === 'dibatalkan' || o.status === 'tidak_ditemukan');
+  const gmv = done.reduce((a, o) => a + (Number(o.total_price) || 0), 0);
+  const activeRows = must(active) || [];
+  const finN = (tp.count || 0) + (wd.count || 0);
+  state.badge.fin = finN;
+  renderNav();
+  const names = await profilesMap(activeRows.flatMap((o) => [o.driver_id]));
+
+  $('#content').innerHTML = `
+    <div class="grid">
+      <div class="stat"><div class="k">Order hari ini</div><div class="v">${rows.length}</div></div>
+      <div class="stat ok"><div class="k">Selesai</div><div class="v">${done.length}</div></div>
+      <div class="stat ${cancelled.length ? 'warn' : ''}"><div class="k">Batal / tanpa driver</div><div class="v">${cancelled.length}</div></div>
+      <div class="stat"><div class="k">Sedang berjalan</div><div class="v">${activeRows.length}</div></div>
+      <div class="stat"><div class="k">Omzet selesai hari ini</div><div class="v" style="font-size:20px">${rp(gmv)}</div></div>
+      <div class="stat"><div class="k">Driver online</div><div class="v">${online.count || 0}</div></div>
+      <a class="stat ${finN ? 'warn' : ''}" href="#/finance" style="text-decoration:none;color:inherit"><div class="k">Top Up &amp; penarikan menunggu</div><div class="v">${finN}</div></a>
+    </div>
+    <div class="card">
+      <h3>Order berjalan</h3>
+      ${activeRows.length ? orderTable(activeRows, names) : '<div class="empty">Tidak ada order berjalan.</div>'}
+    </div>
+`;
+};
+
+function orderTable(rows, names) {
+  return `<div class="tablewrap"><table>
+    <tr><th>Kode</th><th>Waktu</th><th>Layanan</th><th>Rute</th><th>Total</th><th>Status</th><th>Driver</th></tr>
+    ${rows.map((o) => `
+      <tr class="click" data-act="orderOpen" data-id="${esc(o.id)}">
+        <td><b>${esc(orderCode(o))}</b></td>
+        <td class="small">${esc(dt(o.created_at))}</td>
+        <td>${esc(svcName(o))}</td>
+        <td class="small">${esc(o.pickup_address || '–')}<br>→ ${esc(o.dropoff_address || '–')}</td>
+        <td>${rp(o.total_price)}</td>
+        <td>${stPill(o.status)}</td>
+        <td class="small">${esc((names[o.driver_id] && names[o.driver_id].full_name) || '–')}</td>
+      </tr>`).join('')}
+  </table></div>`;
+}
+
+/* ---------- Order ---------- */
+pages.orders = async () => {
+  const f = state.ordersFilter;
+  let q = sb.from('orders').select('*').order('created_at', { ascending: false }).limit(300);
+  if (f.status === 'aktif') q = q.in('status', ACTIVE);
+  else if (f.status !== 'semua') q = q.eq('status', f.status);
+  if (f.service === 'ojek') q = q.or('service_type.eq.ojek,service_type.is.null');
+  else if (f.service === 'food') q = q.in('service_type', ['food', 'kuliner']);
+  else if (f.service === 'paket') q = q.in('service_type', ['kurir', 'paket']);
+  if (f.range !== 'all') {
+    const d = new Date();
+    d.setHours(0, 0, 0, 0);
+    d.setDate(d.getDate() - (Number(f.range) - 1));
+    q = q.gte('created_at', d.toISOString());
+  }
+  const rows = must(await q) || [];
+  const names = await profilesMap(rows.flatMap((o) => [o.driver_id, o.customer_id]));
+  const term = f.q.trim().toLowerCase();
+  const list = term
+    ? rows.filter((o) =>
+        [orderCode(o), o.id, o.pickup_address, o.dropoff_address,
+         names[o.driver_id] && names[o.driver_id].full_name,
+         names[o.customer_id] && names[o.customer_id].full_name].join(' ').toLowerCase().includes(term))
+    : rows;
+  const opt = (v, t, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${t}</option>`;
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <select id="fStatus">${opt('semua', 'Semua status', f.status)}${opt('aktif', 'Sedang berjalan', f.status)}${opt('selesai', 'Selesai', f.status)}${opt('dibatalkan', 'Dibatalkan', f.status)}${opt('tidak_ditemukan', 'Driver tidak ada', f.status)}</select>
+      <select id="fService">${opt('semua', 'Semua layanan', f.service)}${opt('ojek', 'Ojek', f.service)}${opt('food', 'Food', f.service)}${opt('paket', 'Paket', f.service)}</select>
+      <select id="fRange">${opt('1', 'Hari ini', f.range)}${opt('7', '7 hari', f.range)}${opt('30', '30 hari', f.range)}${opt('all', 'Semua waktu', f.range)}</select>
+      <input id="fQ" placeholder="Cari kode / alamat / nama" value="${esc(f.q)}" />
+      <button class="btn" data-act="ordersApply">Terapkan</button>
+    </div>
+    <div class="card">
+      <div class="small muted" style="margin-bottom:8px">${list.length} order${rows.length >= 300 ? ' (menampilkan 300 terbaru)' : ''}</div>
+      ${list.length ? orderTable(list, names) : '<div class="empty">Tidak ada order.</div>'}
+    </div>`;
+};
+act.ordersApply = () => {
+  state.ordersFilter = {
+    status: $('#fStatus').value,
+    service: $('#fService').value,
+    range: $('#fRange').value,
+    q: $('#fQ').value,
+  };
+  route();
+};
+act.orderOpen = async ({ id }) => {
+  const o = must(await sb.from('orders').select('*').eq('id', id).maybeSingle());
+  if (!o) return toast('Order tidak ditemukan', true);
+  const names = await profilesMap([o.driver_id, o.customer_id]);
+  const cu = names[o.customer_id] || {};
+  const dr = names[o.driver_id] || {};
+  const items = Array.isArray(o.items) ? o.items : [];
+  const map = (lat, lng) => lat != null && lng != null
+    ? ` <a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(lat)}&mlon=${encodeURIComponent(lng)}#map=17/${encodeURIComponent(lat)}/${encodeURIComponent(lng)}">peta</a>` : '';
+  const canRetry = o.status === 'tidak_ditemukan' || o.status === 'mencari_driver';
+  const canCancel = ACTIVE.includes(o.status);
+  openModal(`
+    <h3>${esc(orderCode(o))} ${stPill(o.status)}</h3>
+    <div class="kv">
+      <div>ID</div><div class="small">${esc(o.id)}</div>
+      <div>Layanan</div><div>${esc(svcName(o))}</div>
+      <div>Dibuat</div><div>${esc(dt(o.created_at))}</div>
+      <div>Selesai</div><div>${esc(dt(o.completed_at))}</div>
+      <div>Jemput</div><div>${esc(o.pickup_address || '–')}${map(o.pickup_lat, o.pickup_lng)}</div>
+      <div>Tujuan</div><div>${esc(o.dropoff_address || '–')}${map(o.dropoff_lat, o.dropoff_lng)}</div>
+      <div>Jarak</div><div>${esc(o.distance_km ?? '–')} km</div>
+      <div>Total</div><div><b>${rp(o.total_price)}</b> · ${esc(String(o.payment_method || 'tunai').toUpperCase())}</div>
+      <div>Pelanggan</div><div>${esc(cu.full_name || '–')} ${cu.phone ? '· ' + esc(cu.phone) : ''}</div>
+      <div>Driver</div><div>${esc(dr.full_name || '–')} ${dr.phone ? '· ' + esc(dr.phone) : ''}</div>
+      <div>Menuju jemput</div><div>${esc(dt(o.pickup_started_at))}</div>
+      <div>Tiba di jemput</div><div>${esc(dt(o.arrived_at))}</div>
+      <div>Rating</div><div>${o.rating ? '★'.repeat(o.rating) + '☆'.repeat(5 - o.rating) : '–'}${o.review ? '<br>“' + esc(o.review) + '”' : ''}</div>
+      ${items.length ? `<div>Pesanan</div><div>${items.map((i) => esc((i.qty || 1) + '× ' + (i.name || '')) + (i.price ? ' (' + rp(i.price) + ')' : '')).join('<br>')}</div>` : ''}
+    </div>
+    <div class="row" style="margin-top:18px">
+      ${canRetry ? `<button class="btn sec" data-act="orderRetry" data-id="${esc(o.id)}">Cari ulang driver</button>` : ''}
+      ${canCancel ? `<button class="btn red" data-act="orderCancel" data-id="${esc(o.id)}" data-pay="${esc(o.payment_method || '')}">Batalkan paksa</button>` : ''}
+      <span class="grow"></span>
+      <button class="btn sec" data-act="closeModal">Tutup</button>
+    </div>`);
+};
+act.orderRetry = async ({ id }) => {
+  if (!confirm('Cari ulang driver untuk order ini?')) return;
+  const { error } = await sb.from('orders')
+    .update({ status: 'mencari_driver', offered_driver_id: null, rejected_driver_ids: [] }).eq('id', id);
+  if (error) throw error;
+  toast('Order dikirim ulang ke pencarian driver');
+  closeModal();
+  route();
+};
+act.orderCancel = async ({ id, pay }) => {
+  if (pay === 'dompet') {
+    toast('Order dibayar dompet: pengembalian saldo belum otomatis, proses manual dulu.', true);
+    return;
+  }
+  if (!confirm('Batalkan paksa order ini? Tindakan tidak bisa dibatalkan.')) return;
+  const { error } = await sb.from('orders').update({ status: 'dibatalkan' }).eq('id', id);
+  if (error) throw error;
+  toast('Order dibatalkan');
+  closeModal();
+  route();
+};
+
+/* ---------- Keuangan ---------- */
+pages.finance = async () => {
+  const tab = state.financeTab;
+  const st = state.financeStatus;
+  const table = tab === 'topup' ? 'driver_topups' : 'driver_withdrawals';
+  let q = sb.from(table).select('*').order('created_at', { ascending: false }).limit(200);
+  if (st !== 'semua') q = q.eq('status', st);
+  const rows = must(await q) || [];
+  const names = await profilesMap(rows.map((r) => r.driver_id));
+  const opt = (v, t) => `<option value="${v}" ${st === v ? 'selected' : ''}>${t}</option>`;
+  const nm = (r) => (names[r.driver_id] && names[r.driver_id].full_name) || 'Driver';
+  $('#content').innerHTML = `
+    <div class="tabs">
+      <button class="${tab === 'topup' ? 'on' : ''}" data-act="finTab" data-tab="topup">Top Up</button>
+      <button class="${tab === 'wd' ? 'on' : ''}" data-act="finTab" data-tab="wd">Penarikan</button>
+    </div>
+    <div class="toolbar">
+      <select id="finStatus" data-act="finStatus">${opt('menunggu', 'Menunggu')}${opt('berhasil', 'Berhasil')}${opt('ditolak', 'Ditolak')}${opt('semua', 'Semua')}</select>
+    </div>
+    ${rows.length ? rows.map((r) => tab === 'topup' ? `
+      <div class="item">
+        <div class="row"><b class="grow">${esc(nm(r))}</b>${stPill(r.status)}</div>
+        <div class="small muted">${esc((names[r.driver_id] && names[r.driver_id].phone) || '')} · ${esc(dt(r.created_at))}</div>
+        <div style="margin:8px 0"><b style="font-size:18px">${rp(r.amount)}</b>
+          <span class="muted small"> · transfer tepat <b>${rp((Number(r.amount) || 0) + (Number(r.unique_code) || 0))}</b> (kode unik ${esc(r.unique_code)})</span></div>
+        ${r.status === 'menunggu' ? `<div class="row">
+          <button class="btn green sm" data-act="topupApprove" data-id="${esc(r.id)}" data-amount="${esc(r.amount)}" data-name="${esc(nm(r))}">Setujui</button>
+          <button class="btn red sm" data-act="topupReject" data-id="${esc(r.id)}" data-name="${esc(nm(r))}">Tolak</button></div>` : ''}
+      </div>` : `
+      <div class="item">
+        <div class="row"><b class="grow">${esc(nm(r))}</b>${stPill(r.status)}</div>
+        <div class="small muted">${esc((names[r.driver_id] && names[r.driver_id].phone) || '')} · ${esc(dt(r.created_at))}</div>
+        <div style="margin:8px 0"><b style="font-size:18px">${rp(r.amount)}</b></div>
+        <div class="kv small" style="margin-bottom:8px">
+          <div>Bank</div><div>${esc(r.bank_name)}</div>
+          <div>Atas nama</div><div>${esc(r.account_name)}</div>
+          <div>No. rekening</div><div><b>${esc(r.account_number)}</b> <a href="#" data-act="copy" data-text="${esc(r.account_number)}">salin</a></div>
+        </div>
+        ${r.status === 'menunggu' ? `<div class="row">
+          <button class="btn green sm" data-act="wdPay" data-id="${esc(r.id)}" data-amount="${esc(r.amount)}" data-name="${esc(nm(r))}">Sudah ditransfer</button>
+          <button class="btn red sm" data-act="wdReject" data-id="${esc(r.id)}" data-name="${esc(nm(r))}">Tolak</button></div>` : ''}
+      </div>`).join('') : '<div class="card empty">Tidak ada data.</div>'}`;
+  const sel = $('#finStatus');
+  if (sel) sel.addEventListener('change', () => { state.financeStatus = sel.value; route(); });
+};
+act.finTab = ({ tab }) => { state.financeTab = tab; route(); };
+act.copy = async ({ text }) => {
+  try { await navigator.clipboard.writeText(text); toast('Disalin'); } catch (e) { toast('Gagal menyalin', true); }
+};
+act.topupApprove = async ({ id, amount, name }) => {
+  if (!confirm(`Setujui Top Up ${rp(amount)} untuk ${name}?\nSaldo credit driver akan bertambah.`)) return;
+  const { error } = await sb.rpc('admin_approve_topup', { p_id: id });
+  if (error) throw error;
+  toast('Top Up disetujui');
+  refreshBadges();
+  route();
+};
+act.topupReject = async ({ id, name }) => {
+  if (!confirm(`Tolak Top Up dari ${name}?`)) return;
+  const { error } = await sb.rpc('admin_reject_topup', { p_id: id });
+  if (error) throw error;
+  toast('Top Up ditolak');
+  refreshBadges();
+  route();
+};
+act.wdPay = async ({ id, amount, name }) => {
+  if (!confirm(`Tandai penarikan ${rp(amount)} untuk ${name} SUDAH ditransfer?`)) return;
+  const { error } = await sb.rpc('admin_set_withdrawal', { p_id: id, p_status: 'berhasil' });
+  if (error) throw error;
+  toast('Penarikan ditandai selesai');
+  refreshBadges();
+  route();
+};
+act.wdReject = async ({ id, name }) => {
+  if (!confirm(`Tolak penarikan dari ${name}? Saldo bisa ditarik kembali bertambah.`)) return;
+  const { error } = await sb.rpc('admin_set_withdrawal', { p_id: id, p_status: 'ditolak' });
+  if (error) throw error;
+  toast('Penarikan ditolak');
+  refreshBadges();
+  route();
+};
+
+/* ---------- Driver ---------- */
+pages.drivers = async () => {
+  const rows = must(await sb.from('profiles').select('*').eq('role', 'driver')
+    .order('is_online', { ascending: false }).order('full_name').limit(500)) || [];
+  state.drivers = rows;
+  const term = state.driverQ.trim().toLowerCase();
+  const list = term ? rows.filter((d) => [d.full_name, d.phone, d.plate_number].join(' ').toLowerCase().includes(term)) : rows;
+  const status = (d) => d.is_active === false ? '<span class="pill red">Nonaktif</span>'
+    : d.is_online ? '<span class="pill green">Online</span>' : '<span class="pill gray">Offline</span>';
+  $('#content').innerHTML = `
+    <div class="toolbar">
+      <input id="dQ" placeholder="Cari nama / HP / plat" value="${esc(state.driverQ)}" />
+      <button class="btn" data-act="driversApply">Cari</button>
+      <span class="muted small">${list.length} driver</span>
+    </div>
+    <div class="card"><div class="tablewrap"><table>
+      <tr><th>Nama</th><th>Status</th><th>Rating</th><th>Credit</th><th>Kendaraan</th><th>Aktif terakhir</th><th></th></tr>
+      ${list.map((d) => `
+        <tr>
+          <td><b>${esc(d.full_name)}</b><br><span class="small muted">${esc(d.phone || '')}</span></td>
+          <td>${status(d)}</td>
+          <td>${d.rating != null ? '★ ' + esc(Number(d.rating).toFixed(1)) : '–'}</td>
+          <td>${rp(d.wallet_balance)}</td>
+          <td class="small">${esc(d.vehicle_type || '–')}<br>${esc(d.plate_number || '')}</td>
+          <td class="small">${esc(ago(d.last_seen))}${d.lat != null ? `<br><a target="_blank" rel="noopener" href="https://www.openstreetmap.org/?mlat=${encodeURIComponent(d.lat)}&mlon=${encodeURIComponent(d.lng)}#map=16/${encodeURIComponent(d.lat)}/${encodeURIComponent(d.lng)}">lokasi</a>` : ''}</td>
+          <td><button class="btn sec sm" data-act="driverEdit" data-id="${esc(d.id)}">Ubah</button></td>
+        </tr>`).join('')}
+    </table></div>${list.length ? '' : '<div class="empty">Tidak ada driver.</div>'}</div>`;
+};
+act.driversApply = () => { state.driverQ = $('#dQ').value; route(); };
+act.driverEdit = ({ id }) => {
+  const d = state.drivers.find((x) => x.id === id);
+  if (!d) return;
+  openModal(`
+    <h3>${esc(d.full_name)}</h3>
+    <div class="small muted">${esc(d.phone || '')} · ID ${esc(String(d.id).slice(0, 8))}</div>
+    <label class="f">Jenis kendaraan</label><input id="e_vehicle_type" value="${esc(d.vehicle_type || '')}" placeholder="Honda Vario 150" />
+    <label class="f">Nomor polisi</label><input id="e_plate_number" value="${esc(d.plate_number || '')}" placeholder="G 2078 TG" />
+    <label class="f">Warna kendaraan</label><input id="e_vehicle_color" value="${esc(d.vehicle_color || '')}" />
+    <label class="f">Alamat</label><input id="e_address" value="${esc(d.address || '')}" />
+    <label class="f">Email</label><input id="e_email" value="${esc(d.email || '')}" />
+    <label class="f" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="e_active" style="width:auto" ${d.is_active === false ? '' : 'checked'} /> Akun aktif (nonaktif = tidak bisa online / menerima order)</label>
+    <div class="row" style="margin-top:18px">
+      ${d.is_online ? `<button class="btn red" data-act="driverOffline" data-id="${esc(d.id)}">Paksa offline</button>` : ''}
+      <span class="grow"></span>
+      <button class="btn sec" data-act="closeModal">Batal</button>
+      <button class="btn" data-act="driverSave" data-id="${esc(d.id)}">Simpan</button>
+    </div>`);
+};
+act.driverSave = async ({ id }) => {
+  const v = (k) => $('#e_' + k).value.trim() || null;
+  const patch = {
+    vehicle_type: v('vehicle_type'), plate_number: v('plate_number'), vehicle_color: v('vehicle_color'),
+    address: v('address'), email: v('email'), is_active: $('#e_active').checked,
+  };
+  const { error } = await sb.from('profiles').update(patch).eq('id', id);
+  if (error) throw error;
+  toast('Data driver disimpan');
+  closeModal();
+  route();
+};
+act.driverOffline = async ({ id }) => {
+  const { error } = await sb.from('profiles').update({ is_online: false }).eq('id', id);
+  if (error) throw error;
+  toast('Driver dipaksa offline');
+  closeModal();
+  route();
+};
+
+/* ---------- Pengaturan ---------- */
+const SET_DEF = { commission_rate: 0.07, base_fare: 5000, base_km: 1, per_km_fare: 1500, min_topup: 10000, min_withdraw: 10000 };
+pages.settings = async () => {
+  const data = must(await sb.from('admin_settings').select('key,value')) || [];
+  const s = { ...SET_DEF };
+  data.forEach((r) => { if (r.key in s) s[r.key] = Number(r.value); });
+  const fld = (id, label, val, hint) => `<label class="f">${label}</label><input id="s_${id}" type="number" step="any" min="0" value="${esc(val)}" />${hint ? `<div class="small muted">${hint}</div>` : ''}`;
+  $('#content').innerHTML = `
+    <div class="card" style="max-width:560px">
+      <h3>Komisi &amp; tarif</h3>
+      ${fld('commission', 'Komisi platform (%)', +(s.commission_rate * 100).toFixed(2), 'Dipotong dari tarif tiap order selesai.')}
+      ${fld('base_fare', 'Tarif dasar (Rp)', s.base_fare, 'Berlaku untuk jarak dasar.')}
+      ${fld('base_km', 'Jarak dasar (km)', s.base_km)}
+      ${fld('per_km_fare', 'Tarif per km berikutnya (Rp)', s.per_km_fare)}
+      ${fld('min_topup', 'Minimal Top Up (Rp)', s.min_topup)}
+      ${fld('min_withdraw', 'Minimal penarikan (Rp)', s.min_withdraw)}
+      <div class="row" style="margin-top:18px"><button class="btn" data-act="settingsSave">Simpan</button></div>
+      <div class="small muted" style="margin-top:14px">⚠️ Pengaturan tersimpan di database, tetapi aplikasi pelanggan dan driver <b>belum membacanya</b> (masih memakai angka di dalam kode). Penyambungannya dikerjakan pada tahap berikutnya.</div>
+    </div>`;
+};
+act.settingsSave = async () => {
+  const n = (k) => Number($('#s_' + k).value);
+  const vals = {
+    commission_rate: n('commission') / 100, base_fare: n('base_fare'), base_km: n('base_km'),
+    per_km_fare: n('per_km_fare'), min_topup: n('min_topup'), min_withdraw: n('min_withdraw'),
+  };
+  for (const [k, v] of Object.entries(vals)) {
+    if (!isFinite(v) || v < 0) return toast('Nilai ' + k + ' tidak valid', true);
+  }
+  if (vals.commission_rate > 0.5) return toast('Komisi di atas 50% — periksa lagi', true);
+  const rows = Object.entries(vals).map(([key, value]) => ({ key, value, updated_at: new Date().toISOString() }));
+  const { error } = await sb.from('admin_settings').upsert(rows);
+  if (error) throw error;
+  toast('Pengaturan disimpan');
+};
+
+/* ---------- mulai ---------- */
+(async function boot() {
+  const { data } = await sb.auth.getSession();
+  if (data.session) await enter(data.session.user);
+  else renderLogin();
+})();
+</script>
+</body>
+</html>
