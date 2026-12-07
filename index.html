@@ -213,37 +213,98 @@ const PAGES = {
 };
 
 /* ---------- login & kerangka ---------- */
+/* Login admin: No HP + kata sandi (diperiksa server) -> kode OTP dikirim ke email -> masuk */
+const loginCtx = { email: '', until: 0, timer: null };
+const maskEmail = (e) => {
+  const [u, d] = String(e).split('@');
+  return (u || '').slice(0, 2) + '***@' + (d || '');
+};
 function renderLogin(msg) {
+  clearInterval(loginCtx.timer);
   $('#app').innerHTML = `
     <div class="login-wrap"><form class="login-card" id="loginForm" autocomplete="on">
       <div class="logo-emoji">🐎</div>
       <h1>Jaran-Go Admin</h1>
-      <p>Masuk dengan akun admin.</p>
-      <label class="f">Email</label>
-      <input id="lEmail" type="email" autocomplete="username" required />
+      <p>Masuk dengan nomor HP dan kata sandi admin.</p>
+      <label class="f">Nomor HP</label>
+      <input id="lPhone" type="tel" inputmode="tel" autocomplete="username" placeholder="08xxxxxxxxxx" required />
       <label class="f">Kata sandi</label>
       <input id="lPass" type="password" autocomplete="current-password" required />
-      <button class="btn" style="width:100%;margin-top:18px" id="lBtn" type="submit">Masuk</button>
+      <button class="btn" style="width:100%;margin-top:18px" id="lBtn" type="submit">Lanjut</button>
       <div class="err" id="lErr">${esc(msg || '')}</div>
     </form></div>`;
 }
+function renderOtp(email, msg) {
+  loginCtx.email = email;
+  loginCtx.until = Date.now() + 60000;
+  $('#app').innerHTML = `
+    <div class="login-wrap"><form class="login-card" id="otpForm" autocomplete="off">
+      <div class="logo-emoji">✉️</div>
+      <h1>Kode verifikasi</h1>
+      <p>Kode dikirim ke <b>${esc(maskEmail(email))}</b>. Masukkan kode tersebut untuk masuk.</p>
+      <input id="oCode" inputmode="numeric" autocomplete="one-time-code" maxlength="10" placeholder="Kode OTP"
+             style="text-align:center;font-size:24px;letter-spacing:6px" required />
+      <button class="btn" style="width:100%;margin-top:18px" id="oBtn" type="submit">Masuk</button>
+      <div class="err" id="oErr">${esc(msg || '')}</div>
+      <div class="row" style="margin-top:14px;justify-content:space-between">
+        <a href="#" data-act="otpResend" id="oResend">Kirim ulang</a>
+        <a href="#" data-act="otpBack">Ganti akun</a>
+      </div>
+    </form></div>`;
+  clearInterval(loginCtx.timer);
+  const tick = () => {
+    const el = $('#oResend');
+    if (!el) return clearInterval(loginCtx.timer);
+    const left = Math.ceil((loginCtx.until - Date.now()) / 1000);
+    el.textContent = left > 0 ? `Kirim ulang (${left} dtk)` : 'Kirim ulang';
+    el.style.pointerEvents = left > 0 ? 'none' : 'auto';
+    el.style.opacity = left > 0 ? '.5' : '1';
+  };
+  tick();
+  loginCtx.timer = setInterval(tick, 1000);
+  setTimeout(() => { const i = $('#oCode'); if (i) i.focus(); }, 50);
+}
+const otpErr = (e) => {
+  const m = (e && e.message) || '';
+  if (/expired|invalid/i.test(m)) return 'Kode salah atau sudah kedaluwarsa.';
+  if (/rate limit|seconds|too many/i.test(m)) return 'Terlalu sering meminta kode. Tunggu sebentar lalu coba lagi.';
+  return m;
+};
 document.addEventListener('submit', async (e) => {
-  if (e.target.id !== 'loginForm') return;
-  e.preventDefault();
-  const btn = $('#lBtn');
-  btn.disabled = true;
-  btn.textContent = 'Memeriksa…';
-  const { data, error } = await sb.auth.signInWithPassword({
-    email: $('#lEmail').value.trim(),
-    password: $('#lPass').value,
-  });
-  if (error) {
-    $('#lErr').textContent = 'Gagal masuk: ' + error.message;
-    btn.disabled = false;
-    btn.textContent = 'Masuk';
-    return;
+  if (e.target.id === 'loginForm') {
+    e.preventDefault();
+    const btn = $('#lBtn');
+    btn.disabled = true;
+    btn.textContent = 'Memeriksa…';
+    const fail = (m) => { $('#lErr').textContent = m; btn.disabled = false; btn.textContent = 'Lanjut'; };
+    const pre = await sb.rpc('auth_precheck', { p_ident: $('#lPhone').value.trim(), p_password: $('#lPass').value });
+    if (pre.error) {
+      return fail(/TERKUNCI/.test(pre.error.message)
+        ? 'Terlalu banyak percobaan salah. Coba lagi 15 menit lagi.'
+        : errMsg(pre.error));
+    }
+    if (!pre.data) return fail('Nomor HP atau kata sandi salah.');
+    const r = await sb.auth.signInWithOtp({ email: pre.data, options: { shouldCreateUser: false } });
+    if (r.error) return fail('Gagal mengirim kode: ' + otpErr(r.error));
+    renderOtp(pre.data);
+  } else if (e.target.id === 'otpForm') {
+    e.preventDefault();
+    const btn = $('#oBtn');
+    btn.disabled = true;
+    btn.textContent = 'Memeriksa…';
+    const { data, error } = await sb.auth.verifyOtp({
+      email: loginCtx.email,
+      token: $('#oCode').value.replace(/\s+/g, ''),
+      type: 'email',
+    });
+    if (error) {
+      $('#oErr').textContent = otpErr(error);
+      btn.disabled = false;
+      btn.textContent = 'Masuk';
+      return;
+    }
+    await enter(data.user);
   }
-  await enter(data.user);
 });
 
 async function enter(sessionUser) {
@@ -371,6 +432,13 @@ act.logout = async () => {
   renderLogin();
 };
 act.refresh = () => route();
+act.otpResend = async () => {
+  const r = await sb.auth.signInWithOtp({ email: loginCtx.email, options: { shouldCreateUser: false } });
+  if (r.error) { $('#oErr').textContent = otpErr(r.error); return; }
+  loginCtx.until = Date.now() + 60000;
+  $('#oErr').textContent = 'Kode baru dikirim.';
+};
+act.otpBack = () => renderLogin();
 act.closeModal = closeModal;
 
 /* =====================================================================
@@ -540,6 +608,7 @@ act.orderCancel = async ({ id, pay }) => {
 /* ---------- Keuangan ---------- */
 pages.finance = async () => {
   const tab = state.financeTab;
+  if (tab === 'rek') return pageAccounts();
   const st = state.financeStatus;
   const table = tab === 'topup' ? 'driver_topups' : 'driver_withdrawals';
   let q = sb.from(table).select('*').order('created_at', { ascending: false }).limit(200);
@@ -552,6 +621,7 @@ pages.finance = async () => {
     <div class="tabs">
       <button class="${tab === 'topup' ? 'on' : ''}" data-act="finTab" data-tab="topup">Top Up</button>
       <button class="${tab === 'wd' ? 'on' : ''}" data-act="finTab" data-tab="wd">Penarikan</button>
+      <button class="" data-act="finTab" data-tab="rek">Rekening</button>
     </div>
     <div class="toolbar">
       <select id="finStatus" data-act="finStatus">${opt('menunggu', 'Menunggu')}${opt('berhasil', 'Berhasil')}${opt('ditolak', 'Ditolak')}${opt('semua', 'Semua')}</select>
@@ -616,6 +686,105 @@ act.wdReject = async ({ id, name }) => {
   if (error) throw error;
   toast('Penarikan ditolak');
   refreshBadges();
+  route();
+};
+
+
+/* ---------- Rekening Top Up ---------- */
+async function pageAccounts() {
+  const rows = must(await sb.from('topup_accounts').select('*').order('created_at', { ascending: false })) || [];
+  state.accounts = rows;
+  const active = rows.find((r) => r.is_active);
+  $('#content').innerHTML = `
+    <div class="tabs">
+      <button data-act="finTab" data-tab="topup">Top Up</button>
+      <button data-act="finTab" data-tab="wd">Penarikan</button>
+      <button class="on" data-act="finTab" data-tab="rek">Rekening</button>
+    </div>
+    <div class="card">
+      <h3>Rekening aktif untuk Top Up</h3>
+      ${active
+        ? `<div style="font-size:18px"><b>${esc(active.bank_name)}</b> · <b>${esc(active.account_number)}</b></div>
+           <div class="muted">a.n. ${esc(active.account_name)}${active.note ? ' · ' + esc(active.note) : ''}</div>
+           <div class="small muted" style="margin-top:6px">Rekening ini yang ditampilkan kepada driver di aplikasi.</div>`
+        : '<div class="err">Belum ada rekening aktif. Driver tidak bisa membuat permintaan Top Up sampai ada rekening yang diaktifkan.</div>'}
+    </div>
+    <div class="card" style="max-width:560px">
+      <h3>Tambah rekening</h3>
+      <label class="f">Nama bank</label><input id="r_bank" value="SeaBank" />
+      <label class="f">Nomor rekening</label><input id="r_no" inputmode="numeric" />
+      <label class="f">Atas nama</label><input id="r_name" />
+      <label class="f">Catatan (opsional)</label><input id="r_note" placeholder="mis. rekening sementara" />
+      <label class="f" style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="r_active" style="width:auto" ${active ? '' : 'checked'} /> Jadikan rekening aktif</label>
+      <div class="row" style="margin-top:16px"><button class="btn" data-act="rekAdd">Simpan rekening</button></div>
+    </div>
+    <div class="card">
+      <h3>Semua rekening</h3>
+      ${rows.length ? rows.map((r) => `
+        <div class="item">
+          <div class="row"><b class="grow">${esc(r.bank_name)} · ${esc(r.account_number)}</b>${r.is_active ? '<span class="pill green">Aktif</span>' : '<span class="pill gray">Tidak aktif</span>'}</div>
+          <div class="small muted">a.n. ${esc(r.account_name)}${r.note ? ' · ' + esc(r.note) : ''}</div>
+          <div class="row" style="margin-top:8px">
+            ${r.is_active ? '' : `<button class="btn green sm" data-act="rekActivate" data-id="${esc(r.id)}">Jadikan aktif</button>`}
+            <button class="btn sec sm" data-act="rekEdit" data-id="${esc(r.id)}">Ubah</button>
+            ${r.is_active ? '' : `<button class="btn red sm" data-act="rekDelete" data-id="${esc(r.id)}">Hapus</button>`}
+          </div>
+        </div>`).join('') : '<div class="empty">Belum ada rekening.</div>'}
+    </div>`;
+}
+act.rekAdd = async () => {
+  const bank = $('#r_bank').value.trim();
+  const no = $('#r_no').value.trim();
+  const name = $('#r_name').value.trim();
+  if (!bank || !no || !name) return toast('Isi nama bank, nomor rekening, dan atas nama', true);
+  const { data, error } = await sb.from('topup_accounts')
+    .insert({ bank_name: bank, account_number: no, account_name: name, note: $('#r_note').value.trim() || null, is_active: false })
+    .select().single();
+  if (error) throw error;
+  if ($('#r_active').checked) {
+    const r = await sb.rpc('admin_set_active_topup_account', { p_id: data.id });
+    if (r.error) throw r.error;
+  }
+  toast('Rekening disimpan');
+  route();
+};
+act.rekActivate = async ({ id }) => {
+  if (!confirm('Jadikan rekening ini aktif? Driver akan diminta transfer ke rekening ini.')) return;
+  const { error } = await sb.rpc('admin_set_active_topup_account', { p_id: id });
+  if (error) throw error;
+  toast('Rekening diaktifkan');
+  route();
+};
+act.rekEdit = ({ id }) => {
+  const r = (state.accounts || []).find((x) => x.id === id);
+  if (!r) return;
+  openModal(`
+    <h3>Ubah rekening</h3>
+    <label class="f">Nama bank</label><input id="m_bank" value="${esc(r.bank_name)}" />
+    <label class="f">Nomor rekening</label><input id="m_no" value="${esc(r.account_number)}" />
+    <label class="f">Atas nama</label><input id="m_name" value="${esc(r.account_name)}" />
+    <label class="f">Catatan</label><input id="m_note" value="${esc(r.note || '')}" />
+    <div class="row" style="margin-top:18px"><span class="grow"></span>
+      <button class="btn sec" data-act="closeModal">Batal</button>
+      <button class="btn" data-act="rekUpdate" data-id="${esc(r.id)}">Simpan</button></div>`);
+};
+act.rekUpdate = async ({ id }) => {
+  const bank = $('#m_bank').value.trim();
+  const no = $('#m_no').value.trim();
+  const name = $('#m_name').value.trim();
+  if (!bank || !no || !name) return toast('Isi nama bank, nomor rekening, dan atas nama', true);
+  const { error } = await sb.from('topup_accounts')
+    .update({ bank_name: bank, account_number: no, account_name: name, note: $('#m_note').value.trim() || null }).eq('id', id);
+  if (error) throw error;
+  toast('Rekening diperbarui');
+  closeModal();
+  route();
+};
+act.rekDelete = async ({ id }) => {
+  if (!confirm('Hapus rekening ini?')) return;
+  const { error } = await sb.from('topup_accounts').delete().eq('id', id).eq('is_active', false);
+  if (error) throw error;
+  toast('Rekening dihapus');
   route();
 };
 
